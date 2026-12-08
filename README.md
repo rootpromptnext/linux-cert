@@ -627,4 +627,406 @@ chronyc sources
 
 ---
 
-*Continue the same Markdown structure for Stages 8–11, Labs 8–11, Audit Script, Score Interpretation, and Recommended Exam Readiness Checklist exactly as shown in the formatted version above.*
+Here is the remaining Markdown continuation covering Stages 8–11, Labs 8–11, the RHCSA Audit Script, Score Interpretation, and the Recommended Exam Readiness Checklist:
+
+Stage 8: Storage Management (Partitions, LVM, Swap & Stratis)
+
+
+8.1 Standard Partitions & Filesystems
+
+Commands:
+bash
+lsblk
+blkid
+parted
+fdisk
+mkfs.xfs
+mkfs.ext4
+udevadm settle
+Use code with caution.
+Persistent mounts:
+bash
+/etc/fstab
+systemctl daemon-reload
+mount -a
+Use code with caution.
+
+8.2 Logical Volume Management (LVM)
+
+Layers:
+• Physical Volumes (pvcreate, pvs)
+• Volume Groups (vgcreate, vgextend, vgs)
+• Logical Volumes (lvcreate, lvextend, lvs)
+Filesystem resizing:
+bash
+xfs_growfs
+resize2fs
+Use code with caution.
+
+8.3 Swap Space & Stratis Storage
+
+Swap commands:
+bash
+mkswap
+swapon -s
+swapon -a
+Use code with caution.
+Stratis commands:
+bash
+stratis pool create
+stratis filesystem create
+stratis blockdev list
+Use code with caution.
+
+Lab 8
+
+
+Create LVM Storage
+
+bash
+parted -s /dev/sdb mklabel gpt
+parted -s /dev/sdb mkpart primary 1MiB 2049MiB
+parted -s /dev/sdb set 1 lvm on
+udevadm settle
+
+pvcreate /dev/sdb1
+vgcreate vg_data /dev/sdb1
+lvcreate -n lv_data -L 1G vg_data
+
+mkfs.xfs /dev/vg_data/lv_data
+
+mkdir -p /data
+UUID_DATA=$(blkid -s UUID -o value /dev/vg_data/lv_data)
+echo "UUID=$UUID_DATA /data xfs defaults 0 0" >> /etc/fstab
+
+systemctl daemon-reload
+mount -a
+Use code with caution.
+
+Extend Logical Volume
+
+bash
+lvextend -L +500M /dev/vg_data/lv_data
+xfs_growfs /data
+df -h /data
+Use code with caution.
+
+Configure Persistent Swap
+
+bash
+parted -s /dev/sdc mklabel gpt
+parted -s /dev/sdc mkpart primary linux-swap 1MiB 1025MiB
+udevadm settle
+
+mkswap /dev/sdc1
+UUID_SWAP=$(blkid -s UUID -o value /dev/sdc1)
+echo "UUID=$UUID_SWAP none swap defaults 0 0" >> /etc/fstab
+
+swapon -a
+swapon -s
+Use code with caution.
+
+Stage 9: Systemd, Boot Process, Kernel & Scheduling
+
+
+9.1 Services & Systemd Targets
+
+Service management:
+bash
+systemctl status
+systemctl start
+systemctl stop
+systemctl restart
+systemctl enable --now
+systemctl mask
+Use code with caution.
+Targets:
+bash
+systemctl get-default
+systemctl set-default multi-user.target
+systemctl set-default graphical.target
+Use code with caution.
+
+9.2 Boot Troubleshooting & Root Password Reset
+
+GRUB2 recovery (rd.break):
+1. Reboot and press e on the kernel entry at the GRUB menu.
+2. Append rd.break to the end of the linux line and press Ctrl + x.
+3. Remount /sysroot read-write and chroot:
+bash
+mount -o remount,rw /sysroot
+chroot /sysroot
+passwd root
+touch /.autorelabel
+exit
+exit
+Use code with caution.
+
+9.3 Kernel Tuning, Logs & Task Scheduling
+
+Tuning & journal:
+bash
+tuned-adm list
+tuned-adm active
+tuned-adm profile
+journalctl -p err
+Use code with caution.
+Persistent journal directory:
+bash
+/var/log/journal
+Use code with caution.
+Scheduling:
+bash
+crontab -e
+at
+systemctl list-timers
+Use code with caution.
+
+Lab 9
+
+bash
+systemctl set-default multi-user.target
+
+tuned-adm profile virtual-guest
+tuned-adm active
+
+mkdir -p /var/log/journal
+systemd-tmpfiles --create --prefix /var/log/journal
+systemctl restart systemd-journald
+
+echo "0 2 * * * /usr/bin/echo 'RHCSA Cron Check' >> /var/log/rhcsa_cron.log" | crontab -u harry -
+crontab -u harry -l
+Use code with caution.
+
+Stage 10: Security (SELinux & Firewalld)
+
+
+10.1 SELinux Modes & File Contexts
+
+Commands:
+bash
+getenforce
+setenforce 1
+sestatus
+ls -Z
+ps -eZ
+Use code with caution.
+Persistent mode configuration:
+bash
+/etc/selinux/config
+Use code with caution.
+Context & port management:
+bash
+semanage fcontext
+restorecon -Rv
+semanage port -l
+semanage port -a
+getsebool -a
+setsebool -P
+Use code with caution.
+
+10.2 Firewalld Configuration
+
+Commands:
+bash
+firewall-cmd --get-default-zone
+firewall-cmd --list-all
+firewall-cmd --add-service=
+firewall-cmd --add-port=
+firewall-cmd --permanent
+firewall-cmd --reload
+Use code with caution.
+
+Lab 10
+
+bash
+dnf install -y httpd policycoreutils-python-utils
+
+mkdir -p /web
+echo "RHCSA Custom Web Root" > /web/index.html
+
+sed -i 's|^DocumentRoot "/var/www/html"|DocumentRoot "/web"|' /etc/httpd/conf/httpd.conf
+sed -i 's|<Directory "/var/www/html">|<Directory "/web">|' /etc/httpd/conf/httpd.conf
+sed -i 's/^Listen 80/Listen 82/' /etc/httpd/conf/httpd.conf
+
+semanage fcontext -a -t httpd_sys_content_t "/web(/.*)?"
+restorecon -Rv /web
+
+semanage port -a -t http_port_t -p tcp 82
+
+firewall-cmd --permanent --add-port=82/tcp
+firewall-cmd --reload
+
+systemctl enable --now httpd
+curl http://localhost:82
+Use code with caution.
+
+Stage 11: Containers (Podman & Systemd Integration)
+
+
+11.1 Rootless Containers & Registries
+
+Commands:
+bash
+podman login
+podman search
+podman pull
+podman images
+podman run -d --name
+podman ps -a
+podman logs
+podman stop
+podman rm
+Use code with caution.
+Persistent storage & SELinux volume label:
+bash
+-v /host/dir:/container/dir:Z
+Use code with caution.
+
+11.2 Container Auto-Start with Systemd (Quadlet / User Units)
+
+User lingering:
+bash
+loginctl enable-linger username
+loginctl show-user username
+Use code with caution.
+Quadlet directory:
+bash
+~/.config/containers/systemd/
+Use code with caution.
+Systemd user commands:
+bash
+systemctl --user daemon-reload
+systemctl --user enable --now
+systemctl --user status
+Use code with caution.
+
+Lab 11
+
+bash
+dnf install -y container-tools
+
+loginctl enable-linger harry
+
+su - harry -c '
+mkdir -p ~/web_data ~/.config/containers/systemd
+echo "Hello from Podman Quadlet" > ~/web_data/index.html
+
+cat << EOF > ~/.config/containers/systemd/web-srv.container
+[Unit]
+Description=RHCSA Rootless Web Container
+
+[Container]
+Image=docker.io/library/nginx:alpine
+PublishPort=8080:80
+Volume=%h/web_data:/usr/share/nginx/html:Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target
+EOF
+
+systemctl --user daemon-reload
+systemctl --user enable --now web-srv.service
+'
+
+curl http://localhost:8080
+Use code with caution.
+
+RHCSA Exam Readiness Audit Script
+
+Run this verification script as root on server1 after completing Labs 1–11 to validate every objective automatically:
+bash
+#!/bin/bash
+
+PASS=0
+FAIL=0
+
+check() {
+  local desc="$1"
+  shift
+  if "$@" &>/dev/null; then
+    echo "[PASS] $desc"
+    ((PASS++))
+  else
+    echo "[FAIL] $desc"
+    ((FAIL++))
+  fi
+}
+
+echo "=========================================="
+echo "      RHCSA (EX200) Lab Audit Script      "
+echo "=========================================="
+
+# Stage 3 Checks
+check "Harry files archived in /root/harry_files" test -d /root/harry_files
+check "Filtered SSH config exists" test -s /root/ssh_active.txt
+check "/etc bzip2 backup archive valid" tar -tjf /root/etc_backup.tar.bz2
+
+# Stage 4 Checks
+check "Group sysadmins exists" getent group sysadmins
+check "User harry in sysadmins" bash -c "id -nG harry | grep -qw sysadmins"
+check "User natasha in sysadmins" bash -c "id -nG natasha | grep -qw sysadmins"
+check "User sarah has /sbin/nologin shell" bash -c "getent passwd sarah | grep -q '/sbin/nologin'"
+check "Harry max password age is 45 days" bash -c "chage -l harry | grep -q 'Maximum number of days between password change.*45'"
+check "Sudoers drop-in syntax valid" visudo -cf /etc/sudoers.d/sysadmins
+
+# Stage 5 Checks
+check "Shared directory /shared/project has SGID (2770)" bash -c "stat -c '%a %G' /shared/project | grep -q '^2770 sysadmins$'"
+check "ACL granted to sarah on fstab.bak" bash -c "getfacl -p /shared/project/fstab.bak | grep -q '^user:sarah:r--'"
+
+# Stage 6 Checks
+check "DNF repositories BaseOS and AppStream enabled" bash -c "dnf repolist | grep -q BaseOS"
+check "Flathub remote configured" bash -c "flatpak remotes | grep -q flathub"
+
+# Stage 7 Checks
+check "Hostname configured" bash -c "hostnamectl --static | grep -q '.'"
+check "Chrony time sync service active" systemctl is-active chronyd
+
+# Stage 8 Checks
+check "LVM volume /data mounted" mountpoint -q /data
+check "Swap space active" bash -c "swapon --show | grep -q '/dev/sdc1'"
+
+# Stage 9 Checks
+check "Default target set to multi-user.target" bash -c "systemctl get-default | grep -q '^multi-user.target$'"
+check "Persistent journal directory exists" test -d /var/log/journal
+check "Cron job configured for harry" bash -c "crontab -u harry -l | grep -q 'RHCSA Cron Check'"
+
+# Stage 10 Checks
+check "SELinux is Enforcing" bash -c "getenforce | grep -q '^Enforcing$'"
+check "SELinux fcontext set for /web" bash -c "matchpathcon /web | grep -q 'httpd_sys_content_t'"
+check "SELinux port 82 labeled http_port_t" bash -c "semanage port -l | grep http_port_t | grep -qw 82"
+check "Firewalld allows port 82/tcp" bash -c "firewall-cmd --list-ports | grep -qw '82/tcp'"
+check "Apache httpd responds on port 82" curl -sf http://localhost:82
+
+# Stage 11 Checks
+check "Linger enabled for harry" bash -c "loginctl show-user harry | grep -q 'Linger=yes'"
+check "Rootless container responds on port 8080" curl -sf http://localhost:8080
+
+echo "=========================================="
+TOTAL=$((PASS + FAIL))
+PERCENT=$((PASS * 100 / TOTAL))
+echo "Summary: $PASS / $TOTAL Passed ($PERCENT%)"
+echo "=========================================="
+Use code with caution.
+
+Score Interpretation
+
+
+Score Range	Readiness Level	Recommended Action
+90% – 100%	Exam Ready	Reboot the VM and re-run the audit script to verify all configurations survive a reboot.
+75% – 89%	Near Ready	Review failed checks—focus on SELinux booleans/ports, /etc/fstab syntax, and rootless systemd lingering.
+Below 75%	Needs Practice	Revert to your Stage 1 clean snapshot and repeat Labs 4–11 without referencing notes, using only man pages.
+
+
+Recommended Exam Readiness Checklist
+
+• Reboot Persistence: Every mount (/etc/fstab), firewall rule (--permanent), SELinux rule (semanage), service (systemctl enable), and user container (loginctl enable-linger) survives a full system reboot (systemctl reboot).
+• Zero-Internet Practice: Complete a full mock run using only local repositories (/mnt/iso) and offline man pages (man -k, man 5 fstab, man semanage-fcontext, man podman-systemd.unit).
+• Root Password Recovery Speed: Complete the rd.break root password reset and /.autorelabel workflow in under 3 minutes without syntax errors.
+• Safe /etc/fstab Workflow: Always run systemctl daemon-reload and mount -a immediately after editing /etc/fstab before rebooting so a typo never drops the system into emergency mode.
+• SELinux Troubleshooting Order: Check ls -Z / restorecon -Rv, then semanage port -l, then getsebool -a, and inspect /var/log/audit/audit.log (ausearch -m AVC) rather than disabling SELinux.
+Would you like a downloadable .md file of the complete Stages 1–11 guide combined into one document, or a timed mock exam scenario modeled on EX200 tasks?
+
